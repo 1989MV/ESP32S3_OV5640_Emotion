@@ -1,0 +1,13 @@
+# 本地 Wi-Fi 配置，含真实密码，禁止提交
+secrets.h
+
+# 构建与编辑器产物
+build/
+*.bin
+*.elf
+*.map
+*.hex
+*.o
+*.d
+.vscode/
+.idea/
