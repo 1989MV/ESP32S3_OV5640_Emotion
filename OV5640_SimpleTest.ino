@@ -944,7 +944,7 @@ void setup() {
   cfg.pin_pwdn = PWDN;   cfg.pin_reset = RESET;
   cfg.xclk_freq_hz = 20000000;
   cfg.pixel_format = PIXFORMAT_JPEG;
-  cfg.frame_size   = FRAMESIZE_VGA;   // 640x480，流量适中更流畅
+  cfg.frame_size   = FRAMESIZE_QVGA;   // 640x480，流量适中更流畅FRAMESIZE_P_FHD  FRAMESIZE_VGA
   cfg.jpeg_quality = 12;
   cfg.fb_count     = 1;
   cfg.fb_location  = CAMERA_FB_IN_PSRAM;
