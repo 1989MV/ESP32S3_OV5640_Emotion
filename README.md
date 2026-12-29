@@ -1,5 +1,18 @@
 # ESP32-S3 + OV5640 表情识别（串口输出表情代号）
 
+本仓库包含两个版本（按完成顺序）：
+
+| 目录 | 说明 |
+|---|---|
+| [`OV5640_Emotion_Standalone/`](OV5640_Emotion_Standalone/) | **最终版**：ESP-IDF 工程，人脸检测 + 表情分类全部在板端运行（`esp-tflite-micro` + `esp-nn`，平均约 0.55~0.6 s/次，每 10 秒采样 1 次），不依赖浏览器；NVS 统计 + TF 卡自动存采样图/明细 CSV/归档/外置模型/固件备份 + 网页浏览下载 + OTA + 双 Wi-Fi 候选。 |
+| 根目录 `OV5640_SimpleTest.ino` | 早期版：ESP32 只负责摄像头与网页，识别在浏览器用 MediaPipe Face Landmarker 完成（见下方说明）。 |
+
+> Wi-Fi 账号密码不随仓库提供：`secrets.h` 已在 `.gitignore` 中；复制 `secrets.h.example` 为 `secrets.h` 填写自己的 2.4 GHz Wi-Fi 后重新编译即可。
+
+---
+
+## 早期版：浏览器 MediaPipe 识别（根目录 `OV5640_SimpleTest.ino`）
+
 基于 ESP32-S3-WROOM-1-N16R8 + OV5640 摄像头的实时表情识别示例：
 ESP32 负责摄像头采集、MJPEG 视频流和网页托管；浏览器打开板子网页后，用现成的预训练模型
 **Google MediaPipe Face Landmarker** 在本地推理，把表情映射成代号回传给 ESP32，

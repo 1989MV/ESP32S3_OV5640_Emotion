@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32-S3 · 表情采样统计（板端独立识别）</title>
+<style>
+  :root{
+    --bg:#0b1020; --bg2:#111a33; --card:rgba(255,255,255,.055); --card-b:rgba(255,255,255,.09);
+    --tx:#e8eefc; --tx2:#9fb0d0; --tx3:#6f7f9e; --ok:#34d399; --warn:#fbbf24; --bad:#f87171; --acc:#60a5fa;
+    --radius:16px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    color:var(--tx); min-height:100vh;
+    background:
+      radial-gradient(1100px 600px at 85% -10%, rgba(96,165,250,.20), transparent 60%),
+      radial-gradient(900px 500px at -10% 110%, rgba(192,132,252,.14), transparent 60%),
+      linear-gradient(160deg, var(--bg) 0%, var(--bg2) 100%);
+    background-attachment:fixed;
+    padding:22px clamp(14px,3vw,36px) 40px;
+  }
+  .wrap{max-width:1180px;margin:0 auto}
+  header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:18px}
+  h1{font-size:clamp(19px,2.4vw,26px);margin:0;font-weight:700;letter-spacing:.3px}
+  h1 small{font-weight:500;color:var(--tx2);font-size:13px;margin-left:8px}
+  .sub{color:var(--tx2);font-size:13px;margin-top:6px}
+  .pill{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;
+        background:var(--card);border:1px solid var(--card-b);font-size:12px;color:var(--tx2);white-space:nowrap}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 4px rgba(52,211,153,.16)}
+  .dot.off{background:var(--bad);box-shadow:0 0 0 4px rgba(248,113,113,.16)}
+  .card{background:var(--card);border:1px solid var(--card-b);border-radius:var(--radius);
+        padding:16px 18px;backdrop-filter:blur(8px)}
+  .card h2{font-size:13px;font-weight:600;letter-spacing:.6px;color:var(--tx2);margin:0 0 12px;text-transform:uppercase}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:14px}
+  .stat .lab{font-size:12px;color:var(--tx2)}
+  .stat .big{font-size:clamp(24px,3vw,34px);font-weight:700;line-height:1.15;margin-top:6px;font-variant-numeric:tabular-nums}
+  .stat .hint{font-size:12px;color:var(--tx3);margin-top:4px}
+  .stat .big small{font-size:14px;font-weight:500;color:var(--tx2);margin-left:4px}
+  .main{display:grid;grid-template-columns:1fr 400px;gap:14px;align-items:start}
+  .emo-row{display:grid;grid-template-columns:34px 92px 1fr 112px;align-items:center;gap:10px;padding:8px 2px}
+  .emo-row + .emo-row{border-top:1px dashed rgba(255,255,255,.06)}
+  .emo-ico{font-size:20px;text-align:center;line-height:1}
+  .emo-name{font-size:14px;font-weight:600}
+  .emo-name small{display:block;font-weight:400;font-size:11px;color:var(--tx3);letter-spacing:.4px}
+  .bar{height:10px;border-radius:999px;background:rgba(255,255,255,.07);overflow:hidden}
+  .bar > i{display:block;height:100%;width:0;border-radius:999px;transition:width .6s cubic-bezier(.2,.7,.2,1)}
+  .emo-num{text-align:right;font-variant-numeric:tabular-nums;font-size:13px;color:var(--tx2);white-space:nowrap}
+  .emo-num b{color:var(--tx);font-size:15px;margin-right:6px}
+  .none-line{margin-top:10px;padding-top:10px;border-top:1px dashed rgba(255,255,255,.08);
+             display:flex;justify-content:space-between;color:var(--tx3);font-size:12px}
+  .viewer{position:relative;border-radius:12px;overflow:hidden;background:#05080f;aspect-ratio:4/3;border:1px solid rgba(255,255,255,.07)}
+  .viewer img{width:100%;height:100%;object-fit:cover;display:block}
+  .viewer .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--tx3);font-size:13px}
+  .badge{position:absolute;left:10px;top:10px;padding:5px 10px;border-radius:999px;font-size:13px;font-weight:600;
+         background:rgba(5,8,15,.62);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.12);display:none}
+  .badge small{font-weight:500;color:var(--tx2);margin-left:6px}
+  .timeline{position:absolute;left:10px;right:10px;bottom:10px;display:flex;justify-content:space-between;align-items:center;
+            font-size:12px;color:#dbe6fb;background:rgba(5,8,15,.55);backdrop-filter:blur(6px);
+            border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:6px 10px;display:none}
+  .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  button,.file-btn{appearance:none;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07);color:var(--tx);
+        font-size:13px;padding:8px 14px;border-radius:10px;cursor:pointer;transition:.15s;font-family:inherit}
+  button:hover,.file-btn:hover{background:rgba(255,255,255,.13)}
+  button.primary{background:linear-gradient(135deg,#3b82f6,#6366f1);border-color:transparent;font-weight:600}
+  button.primary:hover{filter:brightness(1.1)}
+  button.on{background:rgba(52,211,153,.2);border-color:rgba(52,211,153,.5);color:#a7f3d0}
+  button.danger{color:#fecaca;border-color:rgba(248,113,113,.35);background:rgba(248,113,113,.1)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .bottom{display:grid;grid-template-columns:1.15fr 1fr;gap:14px;margin-top:14px}
+  .sys{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;font-size:13px;color:var(--tx2)}
+  .sys b{color:var(--tx);font-weight:600;font-variant-numeric:tabular-nums}
+  .upd-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  input[type=file]{display:none}
+  .prog{height:8px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:12px;display:none}
+  .prog > i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3b82f6,#34d399);transition:width .2s}
+  .msg{font-size:12px;color:var(--tx2);margin-top:8px;min-height:16px}
+  .msg.err{color:#fca5a5}.msg.ok{color:#86efac}
+  .foot{margin-top:16px;color:var(--tx3);font-size:12px;line-height:1.8}
+  .foot code{background:rgba(255,255,255,.07);padding:1px 6px;border-radius:6px;color:#cbd5e1;font-family:ui-monospace,Consolas,monospace}
+  .files{margin-top:14px}
+  .ftop{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px}
+  .fpath{font-size:13px;color:var(--tx2);display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+  .fpath a{color:#93c5fd;cursor:pointer}
+  .fpath a:hover{text-decoration:underline}
+  .fpath span.sep{color:var(--tx3)}
+  .fbtns{display:flex;gap:8px;flex-wrap:wrap}
+  .ftable{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+  .ftable th,.ftable td{padding:7px 8px;border-bottom:1px dashed rgba(255,255,255,.07);text-align:left}
+  .ftable th{color:var(--tx3);font-weight:500;font-size:12px}
+  .ftable td.num{text-align:right;font-variant-numeric:tabular-nums;color:var(--tx2);white-space:nowrap}
+  .ftable tr:hover td{background:rgba(255,255,255,.03)}
+  .fname{cursor:pointer;color:var(--tx)}
+  .fname.dir{color:#fcd34d;font-weight:600}
+  .flinks a{color:#93c5fd;text-decoration:none;margin-right:12px;white-space:nowrap}
+  .flinks a:hover{text-decoration:underline}
+  @media (max-width:960px){
+    .main{grid-template-columns:1fr}
+    .stats{grid-template-columns:repeat(2,1fr)}
+    .bottom{grid-template-columns:1fr}
+  }
+  @media (max-width:520px){
+    .emo-row{grid-template-columns:30px 78px 1fr 86px;gap:8px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>表情采样统计 <small>ESP32-S3 · 板端独立识别</small></h1>
+      <div class="sub">每 10 秒自动采样 1 次 · 人脸检测与表情分类均在板端运行 · 统计存于板载 NVS（每日清零）· 采样图 / 明细 CSV / 归档 / 固件备份自动存 TF 卡</div>
+    </div>
+    <div class="pill"><span class="dot" id="liveDot"></span><span id="liveTxt">连接中…</span></div>
+  </header>
+
+  <section class="stats">
+    <div class="card stat">
+      <div class="lab">今日有效采样</div>
+      <div class="big" id="vTotal">–</div>
+      <div class="hint" id="vDay">日期 –</div>
+    </div>
+    <div class="card stat">
+      <div class="lab">最近一次识别</div>
+      <div class="big" id="vLast" style="font-size:clamp(22px,2.6vw,30px)">–</div>
+      <div class="hint" id="vLastHint">等待采样…</div>
+    </div>
+    <div class="card stat">
+      <div class="lab">未检出人脸</div>
+      <div class="big" id="vNone">–<small>次</small></div>
+      <div class="hint">本次开机以来 · 不计入统计</div>
+    </div>
+    <div class="card stat">
+      <div class="lab">芯片温度</div>
+      <div class="big" id="vTemp">–</div>
+      <div class="hint">ESP32-S3 内部温度（die 温，非环境温度）</div>
+    </div>
+  </section>
+
+  <section class="main">
+    <div class="card">
+      <h2>今日表情分布</h2>
+      <div id="emoList"></div>
+      <div class="none-line">
+        <span>占比 = 该表情次数 ÷ 今日有效采样（未检出人脸的采样不参与计算）</span>
+        <span id="vTotal2"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>最新采样画面</h2>
+      <div class="viewer" id="viewer">
+        <img id="snap" alt="最新采样画面">
+        <div class="empty" id="snapEmpty">等待首次采样…</div>
+        <div class="badge" id="snapBadge"></div>
+        <div class="timeline" id="snapTime"></div>
+      </div>
+      <div class="btns">
+        <button id="btnLive">实时画面</button>
+        <button id="btnRefresh">刷新画面</button>
+        <a id="btnDownload" href="/download" style="text-decoration:none"><button type="button">下载图片</button></a>
+      </div>
+      <div class="msg" id="viewMsg" style="min-height:0"></div>
+    </div>
+  </section>
+
+  <section class="bottom">
+    <div class="card">
+      <h2>固件更新（OTA · 无密码）</h2>
+      <div class="upd-row">
+        <label class="file-btn" for="fwFile">选择 .bin 固件</label>
+        <input type="file" id="fwFile" accept=".bin,application/octet-stream">
+        <span id="fwName" class="msg" style="margin:0">未选择文件</span>
+        <button class="primary" id="btnUpload" disabled>上传并更新</button>
+      </div>
+      <div class="prog" id="prog"><i id="progBar"></i></div>
+      <div class="msg" id="updMsg">固件写入另一个 OTA 分区，校验通过后自动重启；失败不影响当前固件。</div>
+    </div>
+
+    <div class="card">
+      <h2>设备状态</h2>
+      <div class="sys">
+        <div>运行时间 <b id="sUp">–</b></div>
+        <div>Wi-Fi <b id="sWifi">–</b></div>
+        <div>剩余内存 <b id="sHeap">–</b></div>
+        <div>剩余 PSRAM <b id="sPsram">–</b></div>
+        <div>推理耗时 <b id="sMs">–</b></div>
+        <div>采样序号 <b id="sEv">–</b></div>
+        <div>固件版本 <b id="sVer">–</b></div>
+        <div>板端地址 <b id="sIp">–</b></div>
+        <div style="grid-column:1/-1">存储卡 <b id="sSd">–</b>
+          <div class="bar" style="margin-top:6px;height:8px"><i id="sSdBar" style="width:0%;background:linear-gradient(90deg,#60a5fa,#34d399)"></i></div>
+        </div>
+      </div>
+      <div class="btns">
+        <button class="danger" id="btnReset">清空今日统计</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card files" id="sdCard">
+    <h2>存储卡文件（TF 卡 /sdcard）</h2>
+    <div class="ftop">
+      <div class="fpath" id="sdPath">存储卡</div>
+      <div class="fbtns">
+        <button id="sdRefresh">刷新</button>
+        <label class="file-btn" for="sdFile">上传到当前目录</label>
+        <input type="file" id="sdFile">
+      </div>
+    </div>
+    <div class="msg" id="sdMsg">采样图每 10 秒一张（emo/日期/小时/）· 当天明细在 emo/日期.csv · 跨天归档在 emo/archive/ · 固件备份在 backup/ · 外置模型放 models/（face.tflite、emotion.tflite，重启后生效）</div>
+    <div class="prog" id="sdProg"><i id="sdProgBar"></i></div>
+    <div id="sdList"><div class="msg">加载中…</div></div>
+  </section>
+
+  <div class="foot">
+    串口输出（115200）：每次采样打印一行 <code>EMO:02,HAPPY,0.93</code>；
+    代号 <code>00=NONE</code>（无人脸，不计入统计）· <code>01=NEUTRAL</code> 平静 · <code>02=HAPPY</code> 高兴 ·
+    <code>03=SAD</code> 难过 · <code>04=ANGRY</code> 生气 · <code>05=SURPRISED</code> 惊讶 · <code>06=FEAR</code> 害怕 · <code>07=DISGUST</code> 厌恶。
+  </div>
+</div>
+
+<script>
+const CTRL = "http://" + location.hostname + ":81";
+const EMO = [
+  {code:1, key:"NEUTRAL",   cn:"平静", icon:"😐", color:"#94a3b8"},
+  {code:2, key:"HAPPY",     cn:"高兴", icon:"😄", color:"#fbbf24"},
+  {code:3, key:"SAD",       cn:"难过", icon:"😢", color:"#60a5fa"},
+  {code:4, key:"ANGRY",     cn:"生气", icon:"😠", color:"#f87171"},
+  {code:5, key:"SURPRISED", cn:"惊讶", icon:"😲", color:"#c084fc"},
+  {code:6, key:"FEAR",      cn:"害怕", icon:"😨", color:"#2dd4bf"},
+  {code:7, key:"DISGUST",   cn:"厌恶", icon:"🤢", color:"#a3e635"}
+];
+const CODE2 = {}; EMO.forEach(e => CODE2[e.code] = e);
+CODE2[0] = {code:0, key:"NONE", cn:"未检出人脸", icon:"—", color:"#64748b"};
+
+const $ = id => document.getElementById(id);
+
+function todayStr(){
+  const d = new Date();
+  return "" + d.getFullYear() + String(d.getMonth()+1).padStart(2,"0") + String(d.getDate()).padStart(2,"0");
+}
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function fmtUptime(sec){
+  sec = Math.max(0, sec|0);
+  const h = (sec/3600)|0, m = ((sec%3600)/60)|0, s = sec%60;
+  return (h ? h+" 时 " : "") + m + " 分 " + s + " 秒";
+}
+function fmtBytes(n){
+  if (n >= 1048576) return (n/1048576).toFixed(2) + " MB";
+  if (n >= 1024) return (n/1024).toFixed(1) + " KB";
+  return n + " B";
+}
+function fmtCap(n){
+  n = n || 0;
+  if (n >= 1073741824) return (n/1073741824).toFixed(2) + " GB";
+  return fmtBytes(n);
+}
+
+// ---------- 表情列表 ----------
+const rows = {};
+(function buildEmoList(){
+  const box = $("emoList");
+  EMO.forEach(e => {
+    const row = document.createElement("div");
+    row.className = "emo-row";
+    row.innerHTML =
+      '<div class="emo-ico">' + e.icon + '</div>' +
+      '<div class="emo-name">' + e.cn + '<small>' + e.key + '</small></div>' +
+      '<div class="bar"><i style="background:' + e.color + '"></i></div>' +
+      '<div class="emo-num"><b>0</b><span>0.0%</span></div>';
+    box.appendChild(row);
+    rows[e.code] = {bar: row.querySelector(".bar > i"), num: row.querySelector(".emo-num b"), pct: row.querySelector(".emo-num span")};
+  });
+})();
+
+let lastEvents = -1;
+let streaming = false;
+let pollTimer = null;
+let lastData = null;
+
+function updateUI(d){
+  lastData = d;
+  const t = CODE2[d.code] || CODE2[0];
+  $("vTotal").textContent = d.total;
+  $("vDay").textContent = "日期 " + (d.day || "未确定") + " · 最近采样 " + (d.last || "–");
+  $("vTotal2").textContent = "合计 " + d.total + " 次";
+
+  // 最近一次识别
+  if (d.code === 0){
+    $("vLast").textContent = "无人脸";
+    $("vLast").style.color = "#94a3b8";
+    $("vLastHint").textContent = "上一轮未检出人脸" + (d.last ? " · " + d.last : "");
+  } else {
+    $("vLast").textContent = t.icon + " " + t.cn;
+    $("vLast").style.color = t.color;
+    $("vLastHint").textContent = t.key + " · 置信度 " + (d.score*100).toFixed(0) + "%" +
+      (d.face ? " · 人脸分 " + d.face.toFixed(2) : "") + (d.last ? " · " + d.last : "");
+  }
+
+  $("vNone").innerHTML = d.none + '<small>次</small>';
+  $("vTemp").textContent = (d.temp === null || d.temp === undefined) ? "–" : d.temp.toFixed(1) + "℃";
+
+  // 占比行
+  for (const e of EMO){
+    const c = (d.cnt && d.cnt[e.code]) || 0;
+    const p = (d.pct && d.pct[e.code]) || 0;
+    rows[e.code].bar.style.width = Math.min(100, p) + "%";
+    rows[e.code].num.textContent = c;
+    rows[e.code].pct.textContent = p.toFixed(1) + "%";
+  }
+
+  // 图片角标
+  const badge = $("snapBadge");
+  badge.style.display = (d.code !== null && d.code !== undefined) ? "block" : "none";
+  badge.innerHTML = (d.code === 0 ? "未检出人脸" : t.icon + " " + esc(t.cn)) +
+                    (d.code === 0 ? "" : '<small>' + (d.score*100).toFixed(0) + '%</small>');
+  badge.style.color = (d.code === 0 ? "#94a3b8" : t.color);
+
+  const tl = $("snapTime");
+  tl.style.display = "flex";
+  tl.innerHTML = "<span>第 " + d.events + " 次采样" + (d.age >= 0 ? " · " + d.age + " 秒前" : "") + "</span>" +
+                 "<span>推理 " + (d.faceMs + d.emoMs) + " ms</span>";
+
+  // 新采样到来时刷新画面
+  if (d.events !== lastEvents){
+    lastEvents = d.events;
+    if (!streaming) refreshSnap();
+  }
+
+  // 设备状态
+  $("sUp").textContent = fmtUptime(d.uptime);
+  $("sWifi").textContent = (d.mode === "AP" ? "热点模式" : "已连接") + (d.rssi ? " · " + d.rssi + " dBm" : "");
+  $("sHeap").textContent = fmtBytes(d.heap);
+  $("sPsram").textContent = fmtBytes(d.psram);
+  $("sMs").textContent = "人脸 " + d.faceMs + " ms · 表情 " + d.emoMs + " ms";
+  $("sEv").textContent = d.events;
+  $("sVer").textContent = d.ver;
+  $("sIp").textContent = location.host;
+
+  // 存储卡（TF 卡 FAT 使用情况）
+  if (d.sdOk){
+    $("sSd").textContent = "已用 " + fmtCap(d.sdUsed) + " / 共 " + fmtCap(d.sdTotal) +
+                           "（" + d.sdPct.toFixed(1) + "%）· 剩余 " + fmtCap(d.sdFree);
+    $("sSdBar").style.width = Math.min(100, Math.max(0, d.sdPct)) + "%";
+  } else {
+    $("sSd").textContent = "未插卡 / 挂载失败";
+    $("sSdBar").style.width = "0%";
+  }
+
+  $("liveDot").className = "dot";
+  $("liveTxt").textContent = "在线 · 每 10 秒采样";
+}
+
+function refreshSnap(){
+  const img = $("snap");
+  img.src = "/capture.jpg?t=" + Date.now();
+}
+
+$("snap").addEventListener("load", () => {
+  $("snapEmpty").style.display = "none";
+  $("snapBadge").style.display = "block";
+  $("snapTime").style.display = "flex";
+});
+$("snap").addEventListener("error", () => {
+  if (!streaming) $("snapEmpty").style.display = "flex";
+});
+
+async function poll(){
+  try {
+    const r = await fetch(CTRL + "/status?d=" + todayStr(), {cache:"no-store"});
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const d = await r.json();
+    updateUI(d);
+  } catch (e){
+    $("liveDot").className = "dot off";
+    $("liveTxt").textContent = "连接中断，重试中…";
+  }
+}
+
+// ---------- 实时画面 ----------
+function stopStream(){
+  if (!streaming) return;
+  streaming = false;
+  const img = $("snap");
+  img.src = "";                       // 断开 MJPEG 连接
+  $("btnLive").classList.remove("on");
+  $("btnLive").textContent = "实时画面";
+  $("viewMsg").textContent = "";
+  lastEvents = -1;                    // 触发下一轮快照刷新
+  setTimeout(() => { poll(); }, 400);
+}
+$("btnLive").addEventListener("click", () => {
+  if (streaming){ stopStream(); return; }
+  streaming = true;
+  $("btnLive").classList.add("on");
+  $("btnLive").textContent = "停止实时画面";
+  $("snapEmpty").style.display = "none";
+  $("snap").src = "/stream?t=" + Date.now();
+  $("viewMsg").textContent = "实时画面中（MJPEG 占用 :80，统计仍可正常刷新）";
+});
+$("btnRefresh").addEventListener("click", () => {
+  if (streaming) stopStream();
+  refreshSnap();
+});
+
+// ---------- 清空统计 ----------
+$("btnReset").addEventListener("click", async () => {
+  if (!confirm("确定清空今日统计？（板端 NVS 里的当日计数会清零，无法恢复）")) return;
+  try {
+    const r = await fetch(CTRL + "/reset?d=" + todayStr(), {cache:"no-store"});
+    const d = await r.json();
+    lastEvents = -1;
+    poll();
+  } catch (e){ alert("清空失败：" + e); }
+});
+
+// ---------- OTA ----------
+let fwFile = null;
+$("fwFile").addEventListener("change", () => {
+  fwFile = $("fwFile").files[0] || null;
+  $("fwName").textContent = fwFile ? fwFile.name + "（" + fmtBytes(fwFile.size) + "）" : "未选择文件";
+  $("btnUpload").disabled = !fwFile;
+  $("updMsg").className = "msg";
+  $("updMsg").textContent = "固件写入另一个 OTA 分区，校验通过后自动重启；失败不影响当前固件。";
+  $("prog").style.display = "none";
+  $("progBar").style.width = "0%";
+});
+$("btnUpload").addEventListener("click", () => {
+  if (!fwFile) return;
+  if (fwFile.size > 0x300000){ alert("固件超过 3MB 分区上限，无法上传"); return; }
+  if (streaming) stopStream();
+  const btn = $("btnUpload");
+  btn.disabled = true;
+  $("prog").style.display = "block";
+  $("progBar").style.width = "0%";
+  $("updMsg").className = "msg";
+  $("updMsg").textContent = "正在上传 " + fwFile.name + " …";
+
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", "/update", true);
+  xhr.setRequestHeader("Content-Type", "application/octet-stream");
+  xhr.upload.onprogress = ev => {
+    if (ev.lengthComputable){
+      const p = ev.loaded / ev.total * 100;
+      $("progBar").style.width = p.toFixed(1) + "%";
+      $("updMsg").textContent = "正在上传… " + p.toFixed(1) + "%（" + fmtBytes(ev.loaded) + " / " + fmtBytes(ev.total) + "）";
+    }
+  };
+  xhr.onload = () => {
+    let j = null;
+    try { j = JSON.parse(xhr.responseText); } catch(e){}
+    if (xhr.status === 200 && j && j.ok){
+      $("progBar").style.width = "100%";
+      $("updMsg").className = "msg ok";
+      $("updMsg").textContent = "上传完成（" + fmtBytes(j.size) + "），板子正在重启，等待新固件上线…";
+      waitReboot();
+    } else {
+      $("updMsg").className = "msg err";
+      $("updMsg").textContent = "更新失败：" + (j && j.err ? j.err : ("HTTP " + xhr.status));
+      btn.disabled = false;
+    }
+  };
+  xhr.onerror = () => {
+    $("updMsg").className = "msg err";
+    $("updMsg").textContent = "上传中断（板子可能已重启或连接断开）";
+    btn.disabled = false;
+  };
+  xhr.send(fwFile);
+});
+
+function waitReboot(){
+  let n = 0;
+  const t = setInterval(async () => {
+    n++;
+    try {
+      const r = await fetch(CTRL + "/status?d=" + todayStr(), {cache:"no-store"});
+      if (r.ok){
+        const d = await r.json();
+        clearInterval(t);
+        $("updMsg").className = "msg ok";
+        $("updMsg").textContent = "新固件已上线（" + d.ver + "），页面即将刷新";
+        setTimeout(() => location.reload(), 800);
+      }
+    } catch(e){}
+    if (n > 30){
+      clearInterval(t);
+      $("updMsg").className = "msg err";
+      $("updMsg").textContent = "等待新固件上线超时，请手动刷新页面查看";
+    }
+  }, 1500);
+}
+
+// ---------- 存储卡文件浏览 / 下载 / 上传 ----------
+let sdCur = "";
+function sdIcon(name){
+  const n = name.toLowerCase();
+  if (/\.(jpe?g)$/.test(n)) return "🖼️";
+  if (/\.csv$/.test(n)) return "📊";
+  if (/\.bin$/.test(n)) return "🧩";
+  if (/\.tflite$/.test(n)) return "🧠";
+  return "📄";
+}
+function sdJoin(a, b){ return a ? a + "/" + b : b; }
+function fmtTime(t){
+  if (!t) return "–";
+  const d = new Date(t * 1000);
+  if (isNaN(d.getTime())) return "–";
+  const p = n => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth()+1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+}
+function sdRenderPath(p){
+  const box = $("sdPath");
+  box.innerHTML = "";
+  const root = document.createElement("a");
+  root.textContent = "存储卡";
+  root.onclick = () => sdList("");
+  box.appendChild(root);
+  if (!p) return;
+  let acc = "";
+  p.split("/").forEach(seg => {
+    acc = sdJoin(acc, seg);
+    const sep = document.createElement("span"); sep.className = "sep"; sep.textContent = "/";
+    box.appendChild(sep);
+    const a = document.createElement("a");
+    a.textContent = seg;
+    a.onclick = () => sdList(acc);
+    box.appendChild(a);
+  });
+}
+function sdRender(entries){
+  const box = $("sdList");
+  if (!entries.length){ box.innerHTML = '<div class="msg">此目录为空</div>'; return; }
+  const tbl = document.createElement("table");
+  tbl.className = "ftable";
+  tbl.innerHTML = '<thead><tr><th>名称</th><th style="text-align:right">大小</th><th>修改时间</th><th>操作</th></tr></thead><tbody></tbody>';
+  const tb = tbl.querySelector("tbody");
+  entries.forEach(e => {
+    const tr = document.createElement("tr");
+    const full = sdJoin(sdCur, e.name);
+    const nameTd = document.createElement("td");
+    if (e.dir){
+      const a = document.createElement("span");
+      a.className = "fname dir";
+      a.textContent = "📁 " + e.name;
+      a.onclick = () => sdList(full);
+      nameTd.appendChild(a);
+    } else {
+      const sp = document.createElement("span");
+      sp.className = "fname";
+      sp.textContent = sdIcon(e.name) + " " + e.name;
+      nameTd.appendChild(sp);
+    }
+    const sizeTd = document.createElement("td"); sizeTd.className = "num";
+    sizeTd.textContent = e.dir ? "—" : fmtBytes(e.size);
+    const timeTd = document.createElement("td"); timeTd.className = "num";
+    timeTd.textContent = fmtTime(e.mtime);
+    const opTd = document.createElement("td"); opTd.className = "flinks";
+    if (e.dir){
+      const a = document.createElement("a"); a.textContent = "进入";
+      a.onclick = () => sdList(full);
+      opTd.appendChild(a);
+    } else {
+      const q = "path=" + encodeURIComponent(full);
+      const isImg = /\.(jpe?g)$/i.test(e.name);
+      const isText = /\.(csv|txt|log|json)$/i.test(e.name);
+      if (isImg || isText){
+        const v = document.createElement("a");
+        v.textContent = isImg ? "查看" : "打开";
+        v.href = "/sd/file?" + q; v.target = "_blank"; v.rel = "noopener";
+        opTd.appendChild(v);
+      }
+      const d = document.createElement("a");
+      d.textContent = "下载"; d.href = "/sd/file?" + q + "&dl=1";
+      opTd.appendChild(d);
+    }
+    tr.appendChild(nameTd); tr.appendChild(sizeTd); tr.appendChild(timeTd); tr.appendChild(opTd);
+    tb.appendChild(tr);
+  });
+  box.innerHTML = "";
+  box.appendChild(tbl);
+}
+async function sdList(path){
+  $("sdMsg").className = "msg";
+  $("sdMsg").textContent = "读取中…";
+  try {
+    const r = await fetch("/sd/list?path=" + encodeURIComponent(path), {cache:"no-store"});
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.err || ("HTTP " + r.status));
+    sdCur = j.path || "";
+    sdRenderPath(sdCur);
+    sdRender(j.entries || []);
+    $("sdMsg").textContent = "共 " + (j.entries || []).length + " 项 · 当前目录：" + (sdCur || "/");
+  } catch (e){
+    sdRenderPath("");
+    $("sdList").innerHTML = "";
+    $("sdMsg").className = "msg err";
+    $("sdMsg").textContent = "读取存储卡失败：" + (e.message || e) + "（未插卡或卡未挂载）";
+  }
+}
+$("sdRefresh").addEventListener("click", () => sdList(sdCur));
+$("sdFile").addEventListener("change", () => {
+  const f = $("sdFile").files[0];
+  if (!f) return;
+  if (/[^\x20-\x7E]/.test(f.name)){ alert("文件名请用英文、数字、下划线、短横线（卡上文件系统不支持中文/特殊字符文件名）"); $("sdFile").value = ""; return; }
+  if (f.size > 4 * 1024 * 1024){ alert("单个文件最大 4MB"); $("sdFile").value = ""; return; }
+  const target = sdJoin(sdCur, f.name);
+  if (!confirm("上传到存储卡：" + target + "（" + fmtBytes(f.size) + "）？")) { $("sdFile").value = ""; return; }
+  $("sdProg").style.display = "block";
+  $("sdProgBar").style.width = "0%";
+  $("sdMsg").className = "msg";
+  $("sdMsg").textContent = "正在上传 " + f.name + " …";
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", "/sd/upload?path=" + encodeURIComponent(target), true);
+  xhr.setRequestHeader("Content-Type", "application/octet-stream");
+  xhr.upload.onprogress = ev => {
+    if (ev.lengthComputable){
+      const p = ev.loaded / ev.total * 100;
+      $("sdProgBar").style.width = p.toFixed(1) + "%";
+      $("sdMsg").textContent = "正在上传 " + f.name + " … " + p.toFixed(1) + "%（" + fmtBytes(ev.loaded) + " / " + fmtBytes(ev.total) + "）";
+    }
+  };
+  xhr.onload = async () => {
+    let j = null;
+    try { j = JSON.parse(xhr.responseText); } catch(e){}
+    $("sdProg").style.display = "none";
+    $("sdFile").value = "";
+    if (xhr.status === 200 && j && j.ok){
+      await sdList(sdCur);
+      $("sdMsg").className = "msg ok";
+      $("sdMsg").textContent = "上传成功：" + j.path + "（" + fmtBytes(j.size) + "）" +
+        (/^models\//.test(j.path) ? " · 外置模型重启设备后生效" : "");
+    } else {
+      $("sdMsg").className = "msg err";
+      $("sdMsg").textContent = "上传失败：" + (j && j.err ? j.err : ("HTTP " + xhr.status));
+    }
+  };
+  xhr.onerror = () => {
+    $("sdProg").style.display = "none";
+    $("sdMsg").className = "msg err";
+    $("sdMsg").textContent = "上传中断";
+  };
+  xhr.send(f);
+});
+
+// ---------- 启动轮询 ----------
+poll();
+sdList("");
+pollTimer = setInterval(poll, 2000);
+</script>
+</body>
+</html>

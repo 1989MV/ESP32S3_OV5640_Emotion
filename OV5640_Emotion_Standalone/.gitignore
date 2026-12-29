@@ -1,0 +1,12 @@
+# 本地 Wi-Fi 账号密码，禁止提交
+secrets.h
+main/secrets.h
+
+# 构建产物
+build/
+sdkconfig.old
+*.bin
+*.elf
+*.map
+*.o
+*.d
